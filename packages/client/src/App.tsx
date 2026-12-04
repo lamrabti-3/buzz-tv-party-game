@@ -1,206 +1,210 @@
 import { useMemo, useState } from "react";
 import {
-  useGameClient,
   createAutoTransport,
+  useGameClient,
   useRelayRoom,
-  useDebugPanel,
-  describeRelayError,
   type AutoTransport,
 } from "@couch-kit/client";
-import { DebugOverlay } from "@couch-kit/devtools";
-import { gameReducer, initialState } from "@my-game/shared";
+import {
+  gameReducer,
+  gameCatalog,
+  initialState,
+  quizQuestions,
+  type ConsoleGameState,
+  type GameAction,
+} from "@my-game/shared";
 import { JoinScreen } from "./JoinScreen";
 
-// Relay endpoint for cross-network play, from build config only. A relay named
-// in the page URL would be one anyone can name, and the phone would send its
-// session to it.
 const RELAY_URL =
   (import.meta.env.VITE_RELAY_URL as string | undefined) ??
   "wss://couch-kit-relay.faluciano.workers.dev";
-
-// TV WebSocket for dev mode, when Vite on a laptop serves the controller to
-// phones and the TV runs the game: e.g. `ws://192.168.1.20:8082`. Unset, a page
-// served by the TV itself finds the TV's socket on its own.
 const HOST_WS_URL = import.meta.env.VITE_HOST_WS_URL as string | undefined;
 
-// Verbose logs and the debug overlay: on in dev, or with `?debug` on the page.
-const DEBUG =
-  import.meta.env.DEV ||
-  (typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).has("debug"));
-
-/**
- * One controller for both ways to play:
- *
- * - **LAN (Android TV):** the TV serves this page over `http://<lan-ip>:8080`,
- *   so there is no room code and the controller talks to the TV's WebSocket.
- * - **Relay (browser display):** a room code — `?room=CODE` from the display's
- *   QR, or typed on the join screen — selects the relay.
- *
- * Anything else (the hosted controller opened without a code) shows the join
- * screen instead of trying a LAN socket that cannot exist and would only hang.
- */
 export default function App() {
   const { roomId, setRoomId } = useRelayRoom();
-  // Bumped on every join so that submitting the *same* code again (after a
-  // "room isn't open" error, say) still starts a fresh connection.
   const [attempt, setAttempt] = useState(0);
-
   const transport = useMemo(
-    () =>
-      createAutoTransport({
-        relayUrl: RELAY_URL,
-        roomId: roomId ?? null,
-        url: HOST_WS_URL,
-      }),
+    () => createAutoTransport({ relayUrl: RELAY_URL, roomId: roomId ?? null, url: HOST_WS_URL }),
     [roomId],
   );
 
   const join = (code: string) => {
     setRoomId(code);
-    setAttempt((n) => n + 1);
+    setAttempt((value) => value + 1);
   };
 
-  if (transport.kind === "none") return <JoinScreen onJoin={join} />;
+  if (transport.kind === "none") {
+    return <JoinScreen onJoin={join} />;
+  }
 
   return (
     <Controller
       key={`${transport.connectionKey}#${attempt}`}
       transport={transport}
-      onJoin={join}
     />
   );
 }
 
-const STATUS_TEXT = {
-  connecting: "Connecting…",
-  connected: "Connected",
-  disconnected: "Disconnected",
-  error: "Connection problem — retrying…",
-} as const;
-
 function Controller({
   transport,
-  onJoin,
 }: {
   readonly transport: Exclude<AutoTransport, { kind: "none" }>;
-  readonly onJoin: (code: string) => void;
 }) {
-  const client = useGameClient({
+  const {
+    state,
+    sendAction,
+    status,
+    playerId,
+    reconnect,
+  } = useGameClient<ConsoleGameState, GameAction>({
     reducer: gameReducer,
     initialState,
-    debug: DEBUG,
     createTransport: transport.createTransport,
     connectionKey: transport.connectionKey,
+    name: "Player",
+    avatar: "🎮",
   });
-  const { state, sendAction, status, disconnectReason, reconnect } = client;
-  const debugData = useDebugPanel({ ...client, enabled: DEBUG });
 
-  // A terminal relay failure (wrong or expired code, full room, the display
-  // closed) is worth explaining; an ordinary drop is retried and needs no screen.
-  const joinError =
-    transport.kind === "relay" ? describeRelayError(disconnectReason) : null;
-  if (joinError && transport.kind === "relay") {
-    return (
-      <JoinScreen
-        onJoin={onJoin}
-        error={joinError}
-        initialCode={transport.roomId}
-      />
-    );
-  }
-
-  // On LAN, a full game (`ROOM_FULL`) is a final close from the TV host;
-  // explain why instead of showing a generic "Disconnected".
-  const lanError =
-    transport.kind === "lan" && disconnectReason === "ROOM_FULL"
-      ? "This game is full."
-      : null;
-
+  const activeGame = gameCatalog.find((game) => game.id === state.activeGameId);
+  const myAnswer = playerId ? state.quizAnswers[playerId] : undefined;
+  const question = quizQuestions[state.quizIndex];
   const connected = status === "connected";
-  const where =
-    transport.kind === "relay" ? `Room ${transport.roomId}` : "Local";
+  const winnerName = state.reactionWinnerId
+    ? state.players[state.reactionWinnerId]?.name ?? "لاعب"
+    : null;
+  const score = playerId ? state.scores[playerId] ?? 0 : 0;
 
-  const handleBuzz = () => {
-    const action = { type: "BUZZ" } as const;
-    if (sendAction(action)) debugData.logAction(action);
+  const send = (action: GameAction) => {
+    if (connected) sendAction(action);
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        height: "100dvh",
-        backgroundColor: "#1a1a1a",
-        color: "white",
-        fontFamily: "system-ui, sans-serif",
-      }}
-    >
-      <h1 style={{ marginBottom: "2rem" }}>Buzz Controller</h1>
+    <main dir="rtl" lang="ar" style={styles.screen}>
+      <header style={styles.header}>
+        <div>
+          <div style={styles.brand}>LAMRABTI CONSOLE</div>
+          <div style={styles.brandSub}>يد التحكم الخاصة بك</div>
+        </div>
+        <div style={{ ...styles.connection, color: connected ? "#55D69E" : "#E7B85A" }}>
+          <span style={{ ...styles.dot, background: connected ? "#55D69E" : "#E7B85A" }} />
+          {status === "connected" ? "متصل" : status === "connecting" ? "جارٍ الاتصال" : status === "error" ? "مشكلة اتصال" : "غير متصل"}
+        </div>
+      </header>
 
-      <button
-        onClick={handleBuzz}
-        disabled={!connected}
-        aria-label="Buzz"
-        style={{
-          width: "200px",
-          height: "200px",
-          borderRadius: "50%",
-          border: "none",
-          backgroundColor: "#ef4444",
-          color: "white",
-          fontSize: "2rem",
-          fontWeight: "bold",
-          cursor: connected ? "pointer" : "not-allowed",
-          opacity: connected ? 1 : 0.4,
-          boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-          transition: "transform 0.1s, opacity 0.2s",
-          touchAction: "manipulation",
-        }}
-        onPointerDown={(e) => (e.currentTarget.style.transform = "scale(0.95)")}
-        onPointerUp={(e) => (e.currentTarget.style.transform = "scale(1)")}
-        onPointerLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
-      >
-        PRESS ME
-      </button>
-
-      <div style={{ marginTop: "2rem", fontSize: "1.5rem" }}>
-        Current Score: {state.score}
-      </div>
-
-      <div
-        role={lanError ? "alert" : "status"}
-        style={{
-          marginTop: "1rem",
-          fontSize: "0.875rem",
-          color: connected ? "#4ade80" : "#ef4444",
-        }}
-      >
-        {lanError ?? `${where}: ${STATUS_TEXT[status]}`}
-      </div>
-
-      {status === "disconnected" && (
-        <button
-          onClick={reconnect}
-          style={{
-            marginTop: "1rem",
-            padding: "0.5rem 1.25rem",
-            fontSize: "1rem",
-            borderRadius: "0.5rem",
-            border: "1px solid #4b5563",
-            backgroundColor: "transparent",
-            color: "white",
-            cursor: "pointer",
-          }}
-        >
-          {lanError ? "Try again" : "Reconnect"}
-        </button>
+      {!connected ? (
+        <section style={styles.centerCard}>
+          <div style={styles.largeIcon}>⌁</div>
+          <h1 style={styles.title}>جارٍ الاتصال بالتلفاز</h1>
+          <p style={styles.muted}>تأكد أن الهاتف والتلفاز على شبكة Wi-Fi نفسها.</p>
+          {status === "disconnected" && <button style={styles.secondaryButton} onClick={reconnect}>إعادة الاتصال</button>}
+        </section>
+      ) : !activeGame ? (
+        <section style={styles.centerCard}>
+          <div style={styles.largeIcon}>📺</div>
+          <h1 style={styles.title}>أنت متصل!</h1>
+          <p style={styles.muted}>اختر لعبة من شاشة التلفاز، وستظهر أزرار التحكم هنا تلقائياً.</p>
+          <div style={styles.scorePill}>نقاطك: {score}</div>
+        </section>
+      ) : activeGame.id === "reaction" ? (
+        <section style={styles.gamePanel}>
+          <div style={styles.gameTag}>⚡ لعبة السرعة • الجولة {state.round}</div>
+          <h1 style={styles.title}>{activeGame.title}</h1>
+          {winnerName ? (
+            <div style={styles.resultCard}>
+              <div style={styles.largeIcon}>{state.reactionWinnerId === playerId ? "🏆" : "⏱️"}</div>
+              <h2 style={styles.resultTitle}>{state.reactionWinnerId === playerId ? "فزت بالجولة!" : `سبقك ${winnerName}`}</h2>
+              <p style={styles.muted}>انتظر الجولة التالية على التلفاز.</p>
+            </div>
+          ) : (
+            <>
+              <p style={styles.muted}>عندما تكون جاهزاً، اضغط الزر الكبير. أول ضغطة تصل إلى التلفاز تفوز.</p>
+              <button
+                style={styles.buzzButton}
+                onClick={() => send({ type: "PLAYER_TAP" })}
+                disabled={!connected || state.gamePhase !== "playing"}
+              >
+                اضغط الآن
+              </button>
+              <div style={styles.hint}>اضغط مرة واحدة فقط</div>
+            </>
+          )}
+        </section>
+      ) : (
+        <section style={styles.gamePanel}>
+          <div style={styles.gameTag}>🧠 تحدي المعرفة • السؤال {state.quizIndex + 1}/{quizQuestions.length}</div>
+          <h1 style={styles.title}>{activeGame.title}</h1>
+          {state.gamePhase === "finished" ? (
+            <div style={styles.resultCard}>
+              <div style={styles.largeIcon}>🏁</div>
+              <h2 style={styles.resultTitle}>انتهت اللعبة</h2>
+              <div style={styles.scorePill}>نتيجتك: {score} نقطة</div>
+              <p style={styles.muted}>شاهد الترتيب النهائي على شاشة التلفاز.</p>
+            </div>
+          ) : question ? (
+            <>
+              <div style={styles.question}>{question.question}</div>
+              {myAnswer !== undefined ? (
+                <div style={styles.resultCard}>
+                  <div style={styles.largeIcon}>{myAnswer === question.correctIndex ? "✅" : "⏳"}</div>
+                  <h2 style={styles.resultTitle}>{myAnswer === question.correctIndex ? "إجابة صحيحة!" : "تم تسجيل إجابتك"}</h2>
+                  <p style={styles.muted}>انتظر بقية اللاعبين والسؤال التالي.</p>
+                </div>
+              ) : (
+                <div style={styles.options}>
+                  {question.options.map((option, index) => (
+                    <button
+                      key={`${state.quizIndex}-${index}`}
+                      style={styles.optionButton}
+                      onClick={() => send({ type: "QUIZ_ANSWER", choice: index })}
+                      disabled={!connected || state.gamePhase !== "playing"}
+                    >
+                      <span style={styles.optionIndex}>{index + 1}</span>
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div style={styles.scorePill}>نقاطك: {score}</div>
+            </>
+          ) : null}
+        </section>
       )}
-
-      {DEBUG && <DebugOverlay data={debugData} defaultCollapsed />}
-    </div>
+      <footer style={styles.footer}>اللعب المحلي • لا حساب • لا اشتراك</footer>
+    </main>
   );
 }
+
+const styles: Record<string, React.CSSProperties> = {
+  screen: {
+    minHeight: "100dvh",
+    boxSizing: "border-box",
+    background: "radial-gradient(circle at top, #24202a 0%, #0b0c10 46%, #07080b 100%)",
+    color: "#F5F5F6",
+    padding: "20px 18px 24px",
+    fontFamily: "system-ui, sans-serif",
+    display: "flex",
+    flexDirection: "column",
+  },
+  header: { display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #292a31", paddingBottom: 14 },
+  brand: { color: "#D9B45B", fontSize: 14, fontWeight: 900, letterSpacing: 1.5, direction: "ltr" },
+  brandSub: { color: "#92939A", fontSize: 11, marginTop: 3 },
+  connection: { display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700 },
+  dot: { display: "inline-block", width: 7, height: 7, borderRadius: 50 },
+  centerCard: { width: "100%", maxWidth: 430, alignSelf: "center", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", padding: "30px 8px" },
+  gamePanel: { width: "100%", maxWidth: 460, alignSelf: "center", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", padding: "28px 2px" },
+  largeIcon: { fontSize: 54, marginBottom: 12 },
+  title: { fontSize: 25, lineHeight: 1.3, margin: "8px 0 10px", fontWeight: 900, textAlign: "center" },
+  muted: { color: "#A6A7AF", fontSize: 14, lineHeight: 1.7, margin: "7px 0 18px", textAlign: "center" },
+  gameTag: { color: "#D9B45B", fontSize: 12, fontWeight: 800, marginBottom: 12 },
+  buzzButton: { width: "min(78vw, 290px)", height: "min(78vw, 290px)", maxHeight: 290, borderRadius: 999, border: "8px solid #F8D77B", color: "#17130A", background: "linear-gradient(145deg, #F4D47E, #BD9139)", fontSize: 30, fontWeight: 1000, boxShadow: "0 14px 45px rgba(217,180,91,.2)", touchAction: "manipulation", marginTop: 16 },
+  hint: { color: "#777982", fontSize: 12, marginTop: 16 },
+  resultCard: { width: "100%", background: "#171820", border: "1px solid #37323A", borderRadius: 18, padding: "24px 18px", display: "flex", flexDirection: "column", alignItems: "center", marginTop: 14 },
+  resultTitle: { color: "#F5F5F6", fontSize: 22, margin: "0 0 8px", fontWeight: 900 },
+  question: { width: "100%", boxSizing: "border-box", background: "#191A22", border: "1px solid #363842", borderRadius: 16, padding: "22px 16px", fontSize: 21, fontWeight: 850, lineHeight: 1.5, margin: "12px 0 16px" },
+  options: { width: "100%", display: "flex", flexDirection: "column", gap: 10 },
+  optionButton: { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "right", border: "1px solid #393A44", borderRadius: 13, padding: "15px 14px", color: "#F2F2F3", background: "#1A1B23", fontSize: 15, fontWeight: 700, minHeight: 56, touchAction: "manipulation" },
+  optionIndex: { display: "inline-flex", width: 28, height: 28, borderRadius: 9, flexShrink: 0, justifyContent: "center", alignItems: "center", color: "#19150A", background: "#D9B45B", fontSize: 13, fontWeight: 900 },
+  scorePill: { color: "#D9B45B", border: "1px solid #5D4C2C", borderRadius: 30, background: "rgba(217,180,91,.08)", padding: "8px 18px", fontSize: 13, fontWeight: 800, marginTop: 18 },
+  secondaryButton: { background: "#262832", color: "white", border: "1px solid #464853", borderRadius: 12, padding: "12px 18px", fontWeight: 800 },
+  footer: { color: "#62646D", fontSize: 10, textAlign: "center", letterSpacing: 1, marginTop: "auto", paddingTop: 16 },
+};

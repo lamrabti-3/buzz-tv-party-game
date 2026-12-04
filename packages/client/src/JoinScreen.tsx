@@ -1,13 +1,5 @@
 import { useState, type FormEvent } from "react";
 
-/**
- * Shown when the controller has no room to join — either it was opened without
- * `?room=CODE`, or the relay rejected the code it had.
- *
- * A hosted controller has no LAN host to fall back to, so without this it can
- * only sit on "connecting" forever. Asking for the code is the difference
- * between a dead app and a one-line fix the player can perform themselves.
- */
 export function JoinScreen({
   onJoin,
   error,
@@ -15,31 +7,28 @@ export function JoinScreen({
 }: {
   readonly onJoin: (code: string) => void;
   readonly error?: string | null;
-  /** Pre-fills the field, e.g. with the code that just failed, to retry it. */
   readonly initialCode?: string;
 }) {
   const [code, setCode] = useState(initialCode);
-  const trimmed = code.trim();
+  const trimmed = code.trim().toUpperCase();
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (trimmed.length === 0) return;
-    onJoin(trimmed);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (trimmed) onJoin(trimmed);
   };
 
   return (
-    <div style={styles.screen}>
-      <h1 style={styles.title}>Buzz</h1>
-      <p style={styles.hint}>
-        Scan the QR code on the screen, or enter its room code:
-      </p>
-
+    <main dir="rtl" lang="ar" style={styles.screen}>
+      <div style={styles.brand}>LAMRABTI CONSOLE</div>
+      <div style={styles.icon}>📺</div>
+      <h1 style={styles.title}>انضم إلى اللعبة</h1>
+      <p style={styles.hint}>امسح رمز QR من شاشة التلفاز، أو أدخل رمز الغرفة هنا.</p>
       <form onSubmit={submit} style={styles.form}>
         <input
           value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="ABCD"
-          aria-label="Room code"
+          onChange={(event) => setCode(event.target.value)}
+          placeholder="ABC123"
+          aria-label="رمز الغرفة"
           autoFocus
           autoCapitalize="characters"
           autoCorrect="off"
@@ -47,83 +36,25 @@ export function JoinScreen({
           maxLength={12}
           style={styles.input}
         />
-        <button
-          type="submit"
-          disabled={trimmed.length === 0}
-          style={{ ...styles.button, opacity: trimmed.length === 0 ? 0.5 : 1 }}
-        >
-          Join
+        <button type="submit" disabled={!trimmed} style={{ ...styles.button, opacity: trimmed ? 1 : 0.45 }}>
+          انضم الآن
         </button>
       </form>
-
-      {error && (
-        <div role="alert" style={styles.error}>
-          {error}
-        </div>
-      )}
-    </div>
+      {error && <div role="alert" style={styles.error}>{error}</div>}
+      <div style={styles.footer}>اللعب المحلي • لا حساب • لا اشتراك</div>
+    </main>
   );
 }
 
-const styles = {
-  screen: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    height: "100dvh",
-    padding: "1.5rem",
-    boxSizing: "border-box",
-    backgroundColor: "#1a1a1a",
-    color: "white",
-    fontFamily: "system-ui, sans-serif",
-  },
-  title: { margin: "0 0 0.5rem", fontSize: "2.5rem" },
-  hint: {
-    margin: "0 0 1.5rem",
-    color: "#9ca3af",
-    fontSize: "1rem",
-    textAlign: "center",
-    maxWidth: "22rem",
-    lineHeight: 1.4,
-  },
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.75rem",
-    width: "min(18rem, 100%)",
-  },
-  input: {
-    fontSize: "2rem",
-    textAlign: "center",
-    letterSpacing: "0.4em",
-    textIndent: "0.4em",
-    textTransform: "uppercase",
-    padding: "0.75rem",
-    borderRadius: "0.75rem",
-    border: "2px solid #374151",
-    backgroundColor: "#111827",
-    color: "white",
-    outline: "none",
-    width: "100%",
-    boxSizing: "border-box",
-  },
-  button: {
-    fontSize: "1.25rem",
-    fontWeight: "bold",
-    padding: "0.75rem",
-    borderRadius: "0.75rem",
-    border: "none",
-    backgroundColor: "#ef4444",
-    color: "white",
-    cursor: "pointer",
-  },
-  error: {
-    marginTop: "1.25rem",
-    color: "#fca5a5",
-    fontSize: "1rem",
-    textAlign: "center",
-    maxWidth: "22rem",
-    lineHeight: 1.4,
-  },
-} satisfies Record<string, React.CSSProperties>;
+const styles: Record<string, React.CSSProperties> = {
+  screen: { minHeight: "100dvh", boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", padding: 24, background: "radial-gradient(circle at top, #24202a, #08090C 68%)", color: "#F5F5F6", fontFamily: "system-ui, sans-serif", textAlign: "center" },
+  brand: { color: "#D9B45B", fontSize: 15, fontWeight: 900, letterSpacing: 1.6, direction: "ltr" },
+  icon: { fontSize: 48, marginTop: 38 },
+  title: { fontSize: 27, margin: "10px 0 5px", fontWeight: 900 },
+  hint: { color: "#A6A7AF", fontSize: 14, lineHeight: 1.7, maxWidth: 340, margin: "8px 0 22px" },
+  form: { display: "flex", flexDirection: "column", gap: 12, width: "min(100%, 340px)" },
+  input: { width: "100%", boxSizing: "border-box", padding: "16px 14px", borderRadius: 12, border: "1px solid #4A4B54", background: "#15161D", color: "#FFFFFF", fontSize: 24, letterSpacing: 5, textAlign: "center", direction: "ltr", outline: "none" },
+  button: { padding: "15px", borderRadius: 12, border: "none", background: "linear-gradient(135deg, #F4D47E, #BD9139)", color: "#17130A", fontSize: 16, fontWeight: 900 },
+  error: { color: "#FCA5A5", marginTop: 18, fontSize: 13 },
+  footer: { color: "#62646D", fontSize: 10, marginTop: 52, letterSpacing: 1 },
+};

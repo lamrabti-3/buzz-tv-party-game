@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Buzz TV Host",
-    "slug": "buzz-tv-host",
-    "version": "1.0.0",
+    "name": "LAMRABTI CONSOLE",
+    "slug": "lamrabti-console",
+    "version": "0.1.0",
     "orientation": "landscape",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -10,20 +10,20 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1a1a1a"
+      "backgroundColor": "#08090C"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.buzzgame.host"
+      "bundleIdentifier": "com.lamrabti.console"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#1a1a1a"
+        "backgroundColor": "#08090C"
       },
-      "package": "com.buzzgame.host",
+      "package": "com.lamrabti.console",
+      "versionCode": 1,
       "screenOrientation": "landscape",
-      "softwareKeyboardLayoutMode": "pan",
       "softwareKeyboardLayoutMode": "pan"
     },
     "web": {
@@ -40,6 +40,11 @@
           }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "353c86dc-d444-4f7a-b341-264747e08e85"
+      }
+    }
   }
 }
